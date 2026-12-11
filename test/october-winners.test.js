@@ -22,7 +22,14 @@ test('October announcement precedes the byte-identical September winner cards', 
     'db969d98226c697750df327c1fc9ed9d48d22babba875d2f756aa7d1452de19b');
   assert.ok(html.indexOf('OCTOBRE 2026') < html.indexOf('SEPTEMBRE 2026'));
   const cards = html.match(/<article\b[\s\S]*?<\/article>/g) || [];
-  assert.equal(cards.length, 6);
+  assert.equal(cards.length, 8);
+  assert.ok(html.indexOf('NOVEMBRE 2026') < html.indexOf('OCTOBRE 2026'));
+  for (const [name, role, filename] of [['Massimiliano Schininà', 'Sous-chef de cuisine', 'Massimiliano.jpeg'], ['Simone Zangheri', 'Barman', 'Simone.JPG']]) {
+    const card = cards.find(value => value.includes('>' + name + '</h3>'));
+    assert.ok(card && card.includes('>' + role + '</p>') && card.includes('/assets/collaborateurs-du-mois/' + filename));
+    assert.ok(html.indexOf(card) < html.indexOf('OCTOBRE 2026'));
+    assert.ok(fs.existsSync(path.join(root, 'assets/collaborateurs-du-mois', filename)));
+  }
   for (const [name, role, filename] of winners) {
     const card = cards.find((value) => value.includes(`>${name}</h3>`));
     assert.ok(card, `${name} has an individual card`);
