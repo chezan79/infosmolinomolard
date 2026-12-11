@@ -82,29 +82,28 @@ test('mobile accessibility and homepage regression protections remain in place',
   assert.match(homepage, /competition-mois\.html/);
 });
 
-test('homepage permanently links to voting with localized public navigation copy', () => {
+test('homepage permanently links to voting with fixed French public navigation copy', () => {
   assert.match(
     homepage,
-    /href="\/collaborateur-du-mois"[\s\S]*data-i18n="employeeOfTheMonth"[\s\S]*Collaborateur du mois/,
+    /href="\/collaborateur-du-mois"[\s\S]*data-i18n="employeeOfTheMonth"[\s\S]*Vote du collaborateur du mois/,
   );
   assert.match(publicFiles, /'homepage-navigation\.js'/);
   assert.match(homepage, /href="competition-mois\.html"[\s\S]*🏆 Compétition du mois/);
   for (const label of [
-    'Collaborateur du mois',
-    'Collaboratore del mese',
-    'Employee of the Month',
+    'Vote du collaborateur du mois',
+    'Collaborateurs distingués',
   ]) {
     assert.ok((homepage + homepageNavigation).includes(label), `missing ${label}`);
   }
   assert.doesNotMatch(homepageNavigation, /Date|firebase|auth|election|fetch|Salaire-ID/i);
 });
 
-test('homepage vote and recognition labels support French, Italian, English and a safe fallback', () => {
+test('homepage vote and recognition labels remain French regardless of browser locale', () => {
   for (const [locale, vote, winners] of [
-    ['fr-CH', 'Collaborateur du mois', 'Collaborateurs distingués'],
-    ['it-CH', 'Collaboratore del mese', 'Collaboratori del mese'],
-    ['en-GB', 'Employee of the Month', 'Monthly recognition'],
-    ['de-CH', 'Collaborateur du mois', 'Collaborateurs distingués'],
+    ['fr-CH', 'Vote du collaborateur du mois', 'Collaborateurs distingués'],
+    ['it-CH', 'Vote du collaborateur du mois', 'Collaborateurs distingués'],
+    ['en-GB', 'Vote du collaborateur du mois', 'Collaborateurs distingués'],
+    ['de-CH', 'Vote du collaborateur du mois', 'Collaborateurs distingués'],
   ]) {
     const labels = ['employeeOfTheMonth', 'monthlyWinners'].map((key) => ({ dataset: { i18n: key }, textContent: '' }));
     vm.runInNewContext(homepageNavigation, {

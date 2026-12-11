@@ -5,7 +5,7 @@ const path = require('node:path');
 const { browserSession, waitFor } = require('./helpers/browser-session');
 const { mountPublicFiles } = require('../public-files');
 
-test('October and preserved September winners are static, responsive, and independent from election results', async (t) => {
+test('November, October and preserved September winners are static, responsive, and independent from election results', async (t) => {
   const app = express();
   const root = path.join(__dirname, '..');
   let latestResultsRequests = 0;
@@ -23,9 +23,9 @@ test('October and preserved September winners are static, responsive, and indepe
   const base = `http://127.0.0.1:${server.address().port}`;
   const { call, evaluate, errors } = await browserSession(t);
   async function loadPortraitsByScrolling() {
-    // With two archived months, lazy portraits can be well below the viewport.
-    // Exercise real scrolling instead of assuming all six load on first paint.
-    for (let index = 0; index < 6; index += 1) {
+    // With three months, lazy portraits can be well below the viewport.
+    // Exercise real scrolling instead of assuming all eight load on first paint.
+    for (let index = 0; index < 8; index += 1) {
       await evaluate(`document.querySelectorAll(".portrait")[${index}].scrollIntoView({block: "center"})`);
       await waitFor(() => evaluate(`(() => {
         const image = document.querySelectorAll(".portrait")[${index}];
@@ -36,14 +36,14 @@ test('October and preserved September winners are static, responsive, and indepe
   }
 
   await call('Page.navigate', { url: `${base}/resultats_collaborateurs-du-mois.html` });
-  await waitFor(() => evaluate('document.readyState === "complete" && document.querySelectorAll(".portrait").length === 6'));
+  await waitFor(() => evaluate('document.readyState === "complete" && document.querySelectorAll(".portrait").length === 8'));
   await loadPortraitsByScrolling();
 
   assert.deepEqual(await evaluate(`({
     label: document.querySelector(".eyebrow").textContent.trim(),
     title: document.querySelector("h1").innerText.replace(/\\s+/g, " ").trim(),
-    subtitle: document.querySelector(".september-copy").textContent.replace(/\\s+/g, " ").trim(),
-    month: document.querySelector(".month-wrap--september .month-heading").textContent,
+    subtitle: document.querySelector('.month-wrap[aria-label="Septembre 2026"] + .september-copy').textContent.replace(/\\s+/g, " ").trim(),
+    month: document.querySelector('.month-wrap[aria-label="Septembre 2026"] .month-heading').textContent,
     categories: [...document.querySelectorAll(".winner-grid:not(.winner-grid--october) .card-heading h2")].map(node => node.textContent),
     names: [...document.querySelectorAll(".winner-grid:not(.winner-grid--october) .winner-name")].map(node => node.textContent),
     roles: [...document.querySelectorAll(".winner-grid:not(.winner-grid--october) .winner-role")].map(node => node.textContent),
@@ -125,25 +125,26 @@ test('October and preserved September winners are static, responsive, and indepe
       mobile: width < 600,
     });
     await call('Page.navigate', { url: `${base}/resultats_collaborateurs-du-mois.html` });
-    await waitFor(() => evaluate('document.readyState === "complete" && document.querySelectorAll(".portrait").length === 6'));
+    await waitFor(() => evaluate('document.readyState === "complete" && document.querySelectorAll(".portrait").length === 8'));
     await loadPortraitsByScrolling();
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `no horizontal overflow at ${width}px`);
-    assert.equal(await evaluate('document.querySelectorAll(".winner-card").length === 6 && document.querySelector(".winner-grid").getBoundingClientRect().width > 0'), true);
+    assert.equal(await evaluate('document.querySelectorAll(".winner-card").length === 8 && document.querySelector(".winner-grid").getBoundingClientRect().width > 0'), true);
     assert.equal(await evaluate(`(() => {
       const [cuisine, service] = [...document.querySelectorAll(".winner-grid:not(.winner-grid--october) .winner-card")].map(card => card.getBoundingClientRect());
       return ${width} > 680 ? Math.abs(cuisine.left - service.left) > 1 : Math.abs(cuisine.top - service.top) > 1;
     })()`), true, `winner card layout at ${width}px`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[aria-labelledby="november-winners-title"] .winner-name')].map(n => n.textContent)`), ['Massimiliano Schininà', 'Simone Zangheri']);
     assert.deepEqual(await evaluate(`({
-      names: [...document.querySelectorAll(".winner-grid--october .winner-name")].map(n => n.textContent),
-      roles: [...document.querySelectorAll(".winner-grid--october .winner-role")].map(n => n.textContent),
-      month: document.querySelector(".month-heading").textContent,
-      photosKeepProportions: [...document.querySelectorAll(".winner-grid--october .portrait")].every(image => {
+      names: [...document.querySelectorAll('[aria-labelledby="october-winners-title"] .winner-name')].map(n => n.textContent),
+      roles: [...document.querySelectorAll('[aria-labelledby="october-winners-title"] .winner-role')].map(n => n.textContent),
+      month: document.querySelector('.month-wrap[aria-label="Octobre 2026"] .month-heading').textContent,
+      photosKeepProportions: [...document.querySelectorAll('[aria-labelledby="october-winners-title"] .portrait')].every(image => {
         const rect = image.getBoundingClientRect();
         return Math.abs(rect.width / rect.height - image.naturalWidth / image.naturalHeight) < 0.002
           && Math.abs(image.parentElement.getBoundingClientRect().height - rect.height) < 3;
       }),
-      septemberBelowOctober: document.querySelector(".month-wrap--september").getBoundingClientRect().top
-        >= document.querySelector(".winner-grid--october").getBoundingClientRect().bottom
+      septemberBelowOctober: document.querySelector('.month-wrap[aria-label="Septembre 2026"]').getBoundingClientRect().top
+        >= document.querySelector('[aria-labelledby="october-winners-title"]').getBoundingClientRect().bottom
     })`), {
       names: ['Vizzi Angelo', 'Masbernard Loïc', 'Duarte Alexander', 'Benchennouf Fares'],
       roles: ['Sous-chef', 'Chef de partie', 'Barman', 'Chef de brigade'],

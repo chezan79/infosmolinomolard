@@ -128,8 +128,7 @@ test('homepage voting card stays visible and responsive without client-side elec
   await waitFor(() => page.evaluate(`Boolean(document.querySelector('${selector}'))`));
   await waitFor(() => page.evaluate(`getComputedStyle(document.querySelector('${selector}')).display === 'flex'`));
   assert.equal(await page.evaluate(`
-    ['Collaborateur du mois', 'Collaboratore del mese', 'Employee of the Month']
-      .some((label) => document.querySelector('${selector}').textContent.includes(label))
+    document.querySelector('${selector}').textContent.includes('Vote du collaborateur du mois') && document.querySelector('[data-i18n="monthlyWinners"]').textContent.trim() === 'Collaborateurs distingués'
   `), true);
   assert.equal(await page.evaluate('Boolean(document.querySelector(\'a[href="competition-mois.html"]\'))'), true);
   assert.equal(await page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), true);
