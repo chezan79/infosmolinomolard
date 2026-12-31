@@ -144,17 +144,18 @@ function mountResultsApi(app, { service, statusService = service, historyService
         throw new ResultError('INVALID_MONTH', false, 400);
       }
       if (!service.store) throw new ResultError('RESULTS_UNAVAILABLE', true, 503);
-      const proof = await service.store.validate(month, service.now());
+      const proof = await service.store.readRankings(month, service.now());
       const categories = Object.fromEntries(['CUISINE', 'SERVICE'].map((category) => {
         const summary = proof.results[category];
         const ranking = Object.entries(summary.counts).map(([employeeId, votes]) => {
           const candidate = proof.election.candidates[employeeId];
-          return { employeeId, name: candidate.displayName.trim(), role: candidate.jobTitle || '', votes,
+          const aggregate = { name: candidate.displayName.trim(), role: candidate.jobTitle || '', votes };
+          return proof.provisional ? aggregate : { employeeId, ...aggregate,
             winner: summary.winnerEmployeeIds.includes(employeeId) };
         }).sort((a, b) => b.votes - a.votes || a.name.localeCompare(b.name, 'fr'));
         return [category, { ranking, highestCount: summary.highestCount }];
       }));
-      return res.json({ month, status: 'VERIFIED_READ_ONLY', categories });
+      return res.json({ month, status: proof.provisional ? 'PROVISIONAL_READ_ONLY' : 'VERIFIED_READ_ONLY', categories });
     }));
   app.post('/api/v1/management/election-results/:month/recover', noStore, authorize,
     requireSameOrigin, resultAccess, handle(async (req, res) =>

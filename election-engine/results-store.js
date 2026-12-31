@@ -1,5 +1,5 @@
 const { FieldPath } = require('firebase-admin/firestore');
-const { ResultError, MAX_BALLOTS, checkElection, assertSettled, canonical,
+const { ResultError, MAX_BALLOTS, checkElection, assertSettled, canonical, rankingPhase, rankingProof,
   buildPublication, verifyPublication, validMonth } = require('./results-contract');
 
 const META_FIELDS = ['schemaVersion', 'siteId', 'dataEnvironment', 'monthKey',
@@ -88,12 +88,13 @@ class FirestoreResultsStore {
     });
   }
 
-  async input(tx, month, now) {
+  async input(tx, month, now, { administratorRanking = false } = {}) {
     const [doc] = await tx.getAll(this.election(month), { fieldMask: [...META_FIELDS, 'candidates'] });
     if (!doc.exists) throw new ResultError('ELECTION_NOT_FOUND');
     const election = checkElection(doc.data(), month, this.binding);
-    // Check closure BEFORE requesting anonymous choices.
-    assertSettled(election, now);
+    // Only the private, read-only ranking may inspect anonymous choices before settlement.
+    if (administratorRanking) rankingPhase(election, now);
+    else assertSettled(election, now);
     const ballots = await tx.get(this.election(month).collection('ballots')
       .select('schemaVersion', 'choices').limit(MAX_BALLOTS + 1));
     const participation = await tx.get(this.election(month).collection('participation').count());
@@ -109,6 +110,12 @@ class FirestoreResultsStore {
 
   async validate(month, now) {
     return this.db.runTransaction(async (tx) => canonical(await this.input(tx, month, now),
+      this.binding, month, now), { readOnly: true });
+  }
+
+  async readRankings(month, now) {
+    return this.db.runTransaction(async (tx) => rankingProof(
+      await this.input(tx, month, now, { administratorRanking: true }),
       this.binding, month, now), { readOnly: true });
   }
 

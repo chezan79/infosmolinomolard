@@ -13,7 +13,9 @@ test('approved public announcement, published API and protected lifecycle/recove
   await f.service.processMonth(f.month);
   f.advance('2026-11-26T12:00:00Z');
   const november = fixture({ month: '2026-11' });
-  f.db.seed(november.path, november.election);
+  for (const [document, value] of november.db.docs) {
+    f.db.seed(document, value, document.includes('/ballots/') ? Date.parse('2026-11-25T12:00:00Z') : november.db.times.get(document));
+  }
   const september = fixture({ month: '2026-09' });
   f.db.seed(september.path, september.election);
   const august = fixture({ month: '2026-08' });
@@ -36,6 +38,8 @@ test('approved public announcement, published API and protected lifecycle/recove
   }
   let recoveries = 0;
   app.post('/api/v1/management/election-results/:month/recover', (_req, _res, next) => { recoveries += 1; next(); });
+  app.get('/api/v1/management/election-monitoring', createAdministrationSessionAuthorization(authOptions), (_req, res) =>
+    res.json({ availableMonths: ['2026-11', '2026-10', '2026-09', '2026-08'], month: '2026-11', status: 'OPEN' }));
   mountResultsApi(app, {
     service: f.service, authorize: createAdministrationSessionAuthorization(authOptions),
     workerAuthorization: (_req, res) => res.status(401).end(),
@@ -78,6 +82,14 @@ test('approved public announcement, published API and protected lifecycle/recove
   assert.equal(await evaluate('[...document.querySelectorAll("#months-list .month-row")].find(r => r.textContent.includes("septembre")).querySelector("button").disabled'), true);
   assert.equal(await evaluate('[...document.querySelectorAll("#months-list .month-row")].find(r => r.textContent.includes("novembre")).querySelector("button").disabled'), true);
   assert.equal(await evaluate('document.documentElement.scrollWidth <= window.innerWidth + 1'), true);
+  await waitFor(() => evaluate('document.querySelector("#vote-rankings-status").textContent.includes("Classement provisoire confidentiel")'));
+  assert.equal(await evaluate('document.getElementById("vote-rankings-month").value'), '2026-11');
+  assert.equal(await evaluate('document.querySelector("#vote-rankings-grid").textContent.includes("Chef One · Chef Two")'), true);
+  assert.equal(await evaluate('document.querySelector("#vote-rankings-grid").textContent.includes("Service One — 2 voix")'), true);
+  assert.equal(await evaluate('document.querySelector("#vote-rankings-grid").textContent.includes("En tête (provisoire)")'), true);
+  assert.equal(f.db.writes.length, writes, 'provisional ranking must not mutate storage');
+  await evaluate('document.getElementById("vote-rankings-month").value = "2026-10"; document.getElementById("vote-rankings-month").dispatchEvent(new Event("change"))');
+  await waitFor(() => evaluate('document.querySelector("#vote-rankings-status").textContent.includes("Classement vérifié")'));
   // Same canonical recovery pipeline, real fixture API, no bypassed login on the application.
   await evaluate('[...document.querySelectorAll("#months-list .month-row")].find(r => r.textContent.includes("août")).querySelector("button").click()');
   await waitFor(() => evaluate('[...document.querySelectorAll("#months-list .month-row")].find(r => r.textContent.includes("août")).textContent.includes("Publié")'));

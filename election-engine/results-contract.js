@@ -46,9 +46,27 @@ function assertSettled(election, now) {
   }
 }
 
+// This exception exists exclusively for the administrator's read-only ranking.
+function rankingPhase(election, now) {
+  if (electionState(election, now) === 'UPCOMING') throw new ResultError('RESULTS_SEALED');
+  return now.getTime() < Date.parse(election.closesAt) + SETTLEMENT_MS ? 'PROVISIONAL' : 'VERIFIED';
+}
+
 function canonical(input, binding, month, now) {
   const election = checkElection(input.election, month, binding);
   assertSettled(election, now);
+  return countVerifiedInput(input, election, month);
+}
+
+function rankingProof(input, binding, month, now) {
+  const election = checkElection(input.election, month, binding);
+  const provisional = rankingPhase(election, now) === 'PROVISIONAL';
+  if (!provisional) return { ...canonical(input, binding, month, now), provisional };
+  if (input.final) throw new ResultError('RESULT_MISMATCH');
+  return { ...countVerifiedInput(input, election, month), provisional };
+}
+
+function countVerifiedInput(input, election, month) {
   if (!validCount(input.participationCount) || input.ballots.length > MAX_BALLOTS ||
       input.ballots.length !== input.participationCount ||
       input.participationCount > election.eligibleVoterCount) throw new ResultError('COUNT_MISMATCH');
@@ -148,5 +166,5 @@ function publicPublication(snapshot, binding, now = new Date()) {
 
 module.exports = {
   SEPTEMBER_HOLD, SETTLEMENT_MS, LEASE_MS, MAX_BALLOTS, validMonth,
-  ResultError, checkElection, assertSettled, canonical, buildPublication, publicPublication, verifyPublication,
+  ResultError, checkElection, assertSettled, canonical, rankingPhase, rankingProof, buildPublication, publicPublication, verifyPublication,
 };

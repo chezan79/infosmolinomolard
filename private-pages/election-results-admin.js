@@ -256,22 +256,27 @@ function render(data) {
 
 }
 
+let rankingRequest = 0;
 async function loadRankings(month) {
+  const request = ++rankingRequest;
   const grid = document.getElementById('vote-rankings-grid');
   const status = document.getElementById('vote-rankings-status');
   grid.hidden = true;
   grid.replaceChildren();
   if (!validMonth(month)) { status.textContent = 'Aucune période disponible.'; return; }
-  const option = document.getElementById('vote-rankings-month').selectedOptions[0];
-  if (option?.dataset.sealed === 'true') { status.textContent = 'Les résultats restent confidentiels jusqu’à la clôture du vote.'; return; }
   status.textContent = 'Chargement du classement…';
   try {
     const response = await fetch(`/api/v1/management/election-rankings?month=${encodeURIComponent(month)}`,
       { credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 401 || response.status === 403) { window.location.assign(LOGIN_PATH); return; }
-    if (!response.ok) throw new Error('RANKINGS_UNAVAILABLE');
     const data = await response.json();
-    if (data.month !== month || data.status !== 'VERIFIED_READ_ONLY') throw new Error('RANKINGS_INVALID');
+    if (request !== rankingRequest) return;
+    if (!response.ok) {
+      if (data.code === 'RESULTS_SEALED') { status.textContent = 'Le vote n’a pas encore commencé.'; return; }
+      throw new Error('RANKINGS_UNAVAILABLE');
+    }
+    if (data.month !== month || !['PROVISIONAL_READ_ONLY', 'VERIFIED_READ_ONLY'].includes(data.status)) throw new Error('RANKINGS_INVALID');
+    const provisional = data.status === 'PROVISIONAL_READ_ONLY';
     for (const [category, label] of [['CUISINE', 'Cuisine · Pizzeria · Plonge'], ['SERVICE', 'Service']]) {
       const rows = data.categories?.[category]?.ranking;
       if (!Array.isArray(rows) || rows.some((r) => !r || typeof r.name !== 'string' ||
@@ -282,7 +287,7 @@ async function loadRankings(month) {
       const top = sorted.filter((r) => r.votes > 0 && r.votes === sorted[0]?.votes);
       if (top.length) {
         const leader = document.createElement('div'); leader.className = 'vote-rankings-leader';
-        leader.textContent = `🏆 Première place : ${top.map((r) => r.name).join(' · ')} — ${top[0].votes} voix`;
+        leader.textContent = `${provisional ? 'En tête (provisoire)' : '🏆 Première place'} : ${top.map((r) => r.name).join(' · ')} — ${top[0].votes} voix`;
         column.append(leader);
       }
       const list = document.createElement('ol'); list.className = 'vote-rankings-list';
@@ -293,9 +298,13 @@ async function loadRankings(month) {
       }
       column.append(list); grid.append(column);
     }
-    status.textContent = `Classement vérifié — ${formatMonth(month)}`;
+    status.textContent = provisional
+      ? `Classement provisoire confidentiel — ${formatMonth(month)}. Décompte non définitif. Aucun résultat officiel publié.`
+      : `Classement vérifié — ${formatMonth(month)}`;
     grid.hidden = false;
   } catch {
+    if (request !== rankingRequest) return;
+    grid.replaceChildren();
     status.textContent = 'Classement indisponible : le décompte ne peut pas être vérifié.';
   }
 }
@@ -388,6 +397,7 @@ async function loadRankingPeriods() {
   const selector = document.getElementById('vote-rankings-month');
   const status = document.getElementById('vote-rankings-status');
   const previous = selector.value;
+  ++rankingRequest;
   selector.disabled = true;
   document.getElementById('vote-rankings-grid').hidden = true;
   try {
@@ -402,10 +412,7 @@ async function loadRankingPeriods() {
       const option = document.createElement('option');
       option.value = month;
       option.textContent = formatMonth(month);
-      if (month === data.month && data.status !== 'CLOSED_PENDING_RESULTS' || month > data.month) {
-        option.dataset.sealed = 'true';
-        option.textContent += ' — résultats scellés';
-      }
+      if (month === data.month && data.status === 'OPEN') option.textContent += ' — provisoire';
       return option;
     }));
     if (months.includes(previous)) selector.value = previous;
