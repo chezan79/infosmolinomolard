@@ -174,3 +174,60 @@ test('managed photos become immutable public copies with opaque URLs; external o
   assert.equal((await photos.read(url.split('/').pop(), f.now())).toString(), 'fixture portrait');
   assert.equal(await photos.read('2026-10.00000000-0000-0000-0000-000000000000', f.now()), null);
 });
+test('private provisional ranking rejects all other sessions before reading and returns only anonymous aggregates', async (t) => {
+  const f = fixture({ month: '2026-12', now: '2026-12-31T22:59:30Z' });
+  const base = await serverFor(t, f);
+  const endpoint = `${base}/api/v1/management/election-rankings?month=${f.month}`;
+  for (const headers of [{}, { cookie: '__session=other' }, { cookie: '__session=wrong-site' },
+    { cookie: '__session=bad' }]) {
+    assert.ok([401, 403].includes((await fetch(endpoint, { headers })).status));
+    assert.equal(f.db.reads.length, 0);
+  }
+  const headers = { cookie: '__session=admin' };
+  const response = await fetch(endpoint, { headers });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const body = await response.json();
+  assert.equal(body.status, 'PROVISIONAL_READ_ONLY');
+  assert.deepEqual(body.categories.CUISINE.ranking.map(({ name, votes }) => [name, votes]),
+    [['Chef One', 1], ['Chef Two', 1]]);
+  assert.deepEqual(body.categories.SERVICE.ranking.map(({ name, votes }) => [name, votes]), [['Service One', 2]]);
+  assert.deepEqual(Object.keys(body.categories.CUISINE.ranking[0]).sort(), ['name', 'role', 'votes']);
+  assert.doesNotMatch(JSON.stringify(body), /employeeId|fixture-secret|PRIVATE_NEVER_READ|choices|winner|digest/);
+  assert.equal(f.db.reads.some((r) => r[0] === 'query' && r[1].endsWith('/ballots') && r[2].includes('comments')), false);
+  assert.equal(f.db.writes.length, 0);
+  assert.equal((await fetch(`${base}/api/v1/public/election-results/latest`)).status, 404);
+  assert.equal((await fetch(`${base}/api/v1/public/election-rankings?month=${f.month}`)).status, 404);
+
+  f.advance('2026-12-31T23:05:00Z');
+  assert.equal((await (await fetch(endpoint, { headers })).json()).status, 'PROVISIONAL_READ_ONLY');
+  f.advance('2026-12-31T23:15:00Z');
+  assert.equal((await (await fetch(endpoint, { headers })).json()).status, 'VERIFIED_READ_ONLY');
+  assert.equal(f.db.writes.length, 0);
+});
+
+test('provisional ranking refuses upcoming elections before ballot reads and rejects inconsistent counts', async (t) => {
+  const f = fixture({ month: '2027-01', now: '2027-01-20T12:00:00Z' });
+  const base = await serverFor(t, f);
+  const endpoint = `${base}/api/v1/management/election-rankings?month=${f.month}`;
+  const headers = { cookie: '__session=admin' };
+  const upcoming = await fetch(endpoint, { headers });
+  assert.equal(upcoming.status, 409);
+  assert.equal((await upcoming.json()).code, 'RESULTS_SEALED');
+  assert.equal(f.db.reads.some((r) => r[1].endsWith('/ballots')), false);
+  f.advance('2027-01-31T22:59:30Z');
+  f.db.docs.delete(`${f.path}/participation/fixture-0`);
+  const corrupt = await fetch(endpoint, { headers });
+  assert.equal(corrupt.status, 409);
+  assert.deepEqual(await corrupt.json(), { code: 'COUNT_MISMATCH' });
+  assert.equal(f.db.writes.length, 0);
+});
+
+test('zero provisional votes produce no leaders or artificial votes', async () => {
+  const f = fixture({ month: '2027-01', now: '2027-01-26T12:00:00Z', votes: 0 });
+  const proof = await f.store.readRankings(f.month, f.now());
+  assert.equal(proof.provisional, true);
+  assert.deepEqual(proof.results.CUISINE.winnerEmployeeIds, []);
+  assert.deepEqual(proof.results.SERVICE.winnerEmployeeIds, []);
+  assert.equal(f.db.writes.length, 0);
+});
